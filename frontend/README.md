@@ -36,6 +36,18 @@ Deploy `dist/` with SPA fallback to `index.html`. No deployment or GitHub push w
 
 Subtask completion does not change parent status. Workload excludes parents that have subtasks to avoid double counting. Dashboard metrics count main tasks; due soon means within 72 hours. Dates display in the browser's timezone.
 
+## Integrated API contract (final integration)
+
+The real backend contract is now integrated: see `../DEPLOYMENT.md` and `backend/src/modules/planner/README.md`. The adaptation lives only in `src/shared/api/client.ts` and the feature `api.ts` / `mappers.ts` files:
+- Errors are read from the backend's `{ error: { message } }` envelope.
+- `register` signs in after creating the account.
+- `/me` unwraps `{ user }`.
+- The task list flattens nested subtasks.
+- PATCH never sends `parentTaskId`.
+- The planner sends the browser time zone, saves the chosen availability (`/api/users/me/availability`), and accepts with the signed proposal ID.
+
+The provisional table below is kept for history.
+
 ## Provisional API contract � confirm with backend team
 
 The workspace had no `docs/API_CONTRACT.md`, backend, Prisma files, remote, or prior repository. No mismatches could be assessed. Types and payload assumptions are isolated in `src/shared/api/` and feature `api.ts`/`types.ts` files; confirm these with Hanan, Shaima, and Sara before claiming integration passes.

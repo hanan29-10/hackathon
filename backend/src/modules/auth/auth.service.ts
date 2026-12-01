@@ -13,7 +13,8 @@ export const publicUserSelect = {
   updatedAt: true,
 } as const;
 
-function getJwtSecret(): string {
+/** Exported so other modules derive keys from the one approved secret instead of re-reading it. */
+export function getJwtSecret(): string {
   const secret = process.env.JWT_SECRET;
   if (!secret || secret.length < 32 || secret === 'replace-with-a-random-secret-at-least-32-characters-long') {
     throw new Error('JWT_SECRET must be a secure secret of at least 32 characters');

@@ -27,6 +27,16 @@ export function PlannerPage() {
   useEffect(() => {
     setPlan(null);
   }, [taskSignature, capacity]);
+  // Start from the user's saved daily availability (BE-006).
+  useEffect(() => {
+    api
+      .availability()
+      .then(setCapacity)
+      .catch(() => undefined);
+  }, []);
+  const capacityOptions = [
+    ...new Set([60, 120, 180, 240, 300, 360, 420, 480, capacity]),
+  ].sort((a, b) => a - b);
   return (
     <>
       <div className="page-heading">
@@ -73,9 +83,9 @@ export function PlannerPage() {
                 disabled={busy || applying}
                 onChange={(e) => setCapacity(Number(e.target.value))}
               >
-                {[60, 120, 180, 240, 300, 360, 420, 480].map((n) => (
+                {capacityOptions.map((n) => (
                   <option key={n} value={n}>
-                    {n / 60} hours per day
+                    {n % 60 ? `${n} minutes` : `${n / 60} hours`} per day
                   </option>
                 ))}
               </select>

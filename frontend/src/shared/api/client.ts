@@ -1,3 +1,4 @@
+import { errorMessage } from './errorMessage';
 let token: string | null = null;
 export function setToken(value: string | null) {
   token = value;
@@ -33,10 +34,7 @@ export async function request<T>(
       const body = await response.json().catch(() => null);
       if (response.status === 401)
         window.dispatchEvent(new Event('auth-expired'));
-      throw new ApiError(
-        body?.message || `Request failed (${response.status})`,
-        response.status,
-      );
+      throw new ApiError(errorMessage(body, response.status), response.status);
     }
     if (response.status === 204) return undefined as T;
     return (await response.json()) as T;

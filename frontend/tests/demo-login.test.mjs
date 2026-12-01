@@ -63,12 +63,32 @@ test('demo login switches mock data on and logout restores the real API; product
     removeItem: (key) => store.delete(key),
   };
   const calls = [];
+  // Responses follow the integrated backend contract (BE-002/003/005/006).
+  const realUser = { id: 'real-user', name: 'Real user' };
+  const responseFor = (input) => {
+    const path = new URL(input).pathname;
+    if (path === '/api/auth/me') return { user: realUser };
+    if (path === '/api/auth/login')
+      return { accessToken: 'real-token', user: realUser };
+    if (path === '/api/tasks') return [];
+    if (path === '/api/users/me/availability')
+      return { dailyAvailableMinutes: 360 };
+    if (path === '/api/planner/preview')
+      return {
+        proposal: { id: 'preview-1', dailyAvailableMinutes: 360 },
+        schedule: { scheduledTasks: [], unschedulableTasks: [] },
+        tasksMissingEstimate: [],
+        advice: { aiGenerated: false, summary: 'Summary', recommendations: [] },
+      };
+    if (path === '/api/planner/apply')
+      return { planVersion: 1, dailyAvailableMinutes: 360, items: [] };
+    if (path === '/api/planner/current')
+      return { planVersion: null, dailyAvailableMinutes: 360, items: [] };
+    return { ...realUser, status: 'TODO' };
+  };
   globalThis.fetch = async (input, options) => {
     calls.push({ input, options });
-    return new Response(
-      JSON.stringify({ id: 'real-user', name: 'Real user' }),
-      { status: 200 },
-    );
+    return new Response(JSON.stringify(responseFor(input)), { status: 200 });
   };
   try {
     const dev = await client(true);
@@ -99,8 +119,10 @@ test('demo login switches mock data on and logout restores the real API; product
     await prod.api.login('user@example.com', 'password');
     assert.ok(calls.at(-1).input.endsWith('/api/auth/login'));
 
-    // Moving endpoint functions into features must preserve the wire contract.
+    // Endpoint functions must follow the integrated backend wire contract.
+    // Each case lists every request it sends, in order.
     prod.setToken('production-token');
+    const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     const input = {
       title: 'Contract check',
       description: '',
@@ -110,60 +132,73 @@ test('demo login switches mock data on and logout restores the real API; product
       priority: 'HIGH',
       status: 'TODO',
     };
+    const credentials = { email: 'user@example.com', password: 'password' };
     const cases = [
       [
         () => prod.api.register('Joud', 'user@example.com', 'password'),
-        '/api/auth/register',
-        'POST',
-        { name: 'Joud', email: 'user@example.com', password: 'password' },
+        [
+          ['/api/auth/register', 'POST', { name: 'Joud', ...credentials }],
+          // BE-002 registration returns no token, so the adapter signs in.
+          ['/api/auth/login', 'POST', credentials],
+        ],
       ],
-      [() => prod.api.tasks(), '/api/tasks', 'GET', undefined],
+      [() => prod.api.tasks(), [['/api/tasks', 'GET', undefined]]],
       [
         () => prod.api.task('task/id'),
-        '/api/tasks/task%2Fid',
-        'GET',
-        undefined,
+        [['/api/tasks/task%2Fid', 'GET', undefined]],
       ],
-      [() => prod.api.create(input), '/api/tasks', 'POST', input],
+      [() => prod.api.create(input), [['/api/tasks', 'POST', input]]],
       [
-        () => prod.api.update('task/id', { status: 'DONE' }),
-        '/api/tasks/task%2Fid',
-        'PATCH',
-        { status: 'DONE' },
+        () =>
+          prod.api.update('task/id', { status: 'DONE', parentTaskId: null }),
+        // PATCH never sends parentTaskId (BE-003 rejects moving tasks).
+        [['/api/tasks/task%2Fid', 'PATCH', { status: 'DONE' }]],
       ],
       [
         () => prod.api.remove('task/id'),
-        '/api/tasks/task%2Fid',
-        'DELETE',
-        undefined,
+        [['/api/tasks/task%2Fid', 'DELETE', undefined]],
       ],
       [
         () => prod.api.preview(360),
-        '/api/planner/preview',
-        'POST',
-        { availableDailyMinutes: 360 },
+        [
+          [
+            '/api/users/me/availability',
+            'PATCH',
+            { dailyAvailableMinutes: 360 },
+          ],
+          ['/api/planner/preview', 'POST', { timeZone }],
+        ],
       ],
       [
         () => prod.api.apply('preview-1'),
-        '/api/planner/apply',
-        'POST',
-        { planId: 'preview-1' },
+        [
+          [
+            '/api/planner/apply',
+            'POST',
+            { proposalId: 'preview-1', confirm: true },
+          ],
+        ],
       ],
-      [() => prod.api.current(), '/api/planner/current', 'GET', undefined],
+      [() => prod.api.current(), [['/api/planner/current', 'GET', undefined]]],
     ];
-    for (const [invoke, path, method, body] of cases) {
+    for (const [invoke, expected] of cases) {
+      const before = calls.length;
       await invoke();
-      const call = calls.at(-1);
-      assert.equal(call.input, `http://backend.test${path}`);
-      assert.equal(call.options.method ?? 'GET', method);
-      assert.deepEqual(
-        call.options.body ? JSON.parse(call.options.body) : undefined,
-        body,
-      );
-      assert.equal(
-        call.options.headers.Authorization,
-        'Bearer production-token',
-      );
+      const sent = calls.slice(before);
+      assert.equal(sent.length, expected.length);
+      expected.forEach(([path, method, body], index) => {
+        const call = sent[index];
+        assert.equal(call.input, `http://backend.test${path}`);
+        assert.equal(call.options.method ?? 'GET', method);
+        assert.deepEqual(
+          call.options.body ? JSON.parse(call.options.body) : undefined,
+          body,
+        );
+        assert.equal(
+          call.options.headers.Authorization,
+          'Bearer production-token',
+        );
+      });
     }
   } finally {
     globalThis.fetch = originalFetch;
