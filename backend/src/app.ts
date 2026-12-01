@@ -9,7 +9,7 @@ import { API_PREFIX, assertValidRouteModules, type RouteModule } from './routes/
 export interface AppOptions {
   /** Allowed CORS origins. ["*"] allows any origin (without credentials). */
   corsOrigins?: string[];
-  /** Feature route modules to mount under /api/v1. Defaults to the shared registry. */
+  /** Feature route modules to mount under /api. Defaults to the shared registry. */
   routeModules?: readonly RouteModule[];
   /** Include internal error messages in 500 responses (never in production). */
   exposeInternalErrors?: boolean;

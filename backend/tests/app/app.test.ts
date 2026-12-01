@@ -53,15 +53,15 @@ describe('app bootstrap', () => {
 
   it('answers CORS preflight requests', async () => {
     const res = await request(app)
-      .options('/api/v1/test/zod')
+      .options('/api/test/zod')
       .set('Origin', 'http://localhost:5173')
       .set('Access-Control-Request-Method', 'POST');
     expect(res.status).toBe(204);
     expect(res.headers['access-control-allow-methods']).toContain('POST');
   });
 
-  it('mounts route modules under /api/v1', async () => {
-    const res = await request(app).get('/api/v1/test/ok');
+  it('mounts route modules under /api', async () => {
+    const res = await request(app).get('/api/test/ok');
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ ok: true });
   });
@@ -73,33 +73,33 @@ describe('app bootstrap', () => {
 
 describe('central error handler', () => {
   it('returns 404 envelope for unknown routes', async () => {
-    const res = await request(app).get('/api/v1/nope');
+    const res = await request(app).get('/api/nope');
     expect(res.status).toBe(404);
-    expect(res.body).toEqual({ error: { code: 'NOT_FOUND', message: 'Route GET /api/v1/nope not found' } });
+    expect(res.body).toEqual({ error: { code: 'NOT_FOUND', message: 'Route GET /api/nope not found' } });
   });
 
   it('maps AppError to its status, code and details', async () => {
-    const res = await request(app).get('/api/v1/test/app-error');
+    const res = await request(app).get('/api/test/app-error');
     expect(res.status).toBe(409);
     expect(res.body).toEqual({ error: { code: 'CONFLICT', message: 'Already exists', details: { field: 'title' } } });
   });
 
   it('maps ZodError to 400 VALIDATION_ERROR with field paths', async () => {
-    const res = await request(app).post('/api/v1/test/zod').send({ name: '' });
+    const res = await request(app).post('/api/test/zod').send({ name: '' });
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe('VALIDATION_ERROR');
     expect(res.body.error.details[0].path).toBe('name');
   });
 
   it('maps malformed JSON to 400 INVALID_JSON', async () => {
-    const res = await request(app).post('/api/v1/test/zod').set('Content-Type', 'application/json').send('{"name":');
+    const res = await request(app).post('/api/test/zod').set('Content-Type', 'application/json').send('{"name":');
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe('INVALID_JSON');
   });
 
   it('hides internal error details by default (async errors included)', async () => {
     const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    const res = await request(app).get('/api/v1/test/async-crash');
+    const res = await request(app).get('/api/test/async-crash');
     expect(res.status).toBe(500);
     expect(res.body).toEqual({ error: { code: 'INTERNAL_ERROR', message: 'An unexpected error occurred' } });
     expect(JSON.stringify(res.body)).not.toContain('secret');
