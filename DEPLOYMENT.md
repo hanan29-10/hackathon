@@ -38,6 +38,20 @@ For local development, copy `.env.example` to `.env`. The server loads it automa
 
 **Migrations:** only `prisma migrate deploy` is used. It applies committed migrations and never resets data. Do not run `migrate reset` or `migrate dev` against a shared or production database.
 
+**⚠ Existing databases created from `feature/database` (BLOCKED, needs approval from Baya and the PM).**
+
+The committed history is `20261201000000_init_user` followed by `20261201150000_adopt_database_foundation` (Hanan's unification, PR #7). This replaces Baya's original single migration, `20261201103913_init_database`.
+
+- **New, empty databases:** `migrate deploy` works. This was verified on an isolated PostgreSQL 19 database.
+- **A database that already applied `init_database`** (for example, Baya's Neon development branch): `migrate deploy` would try to create "User" again and fail.
+- **Evidence:** both histories produce an **identical final schema**. This was checked by applying each history to a separate empty database and comparing `pg_dump --schema-only` output.
+- **Proposed fix (metadata only, no SQL is executed):** after a backup, and only with approval, run
+  `npx prisma migrate resolve --applied 20261201000000_init_user`
+  `npx prisma migrate resolve --applied 20261201150000_adopt_database_foundation`
+  then check the result with `npx prisma migrate status`.
+
+  This has **not** been run against any shared database.
+
 **AI provider:** none is approved. The planner uses the deterministic advisor, which is labelled `aiGenerated: false`, so no AI variables are needed. A future approved provider would plug into `src/modules/planner/advisor.ts` (`PlanAdvisorProvider`). Its API key would be a server-side environment variable only.
 
 ## Frontend (`frontend/`)
