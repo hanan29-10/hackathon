@@ -1,0 +1,86 @@
+﻿@theme {
+  /* Visual source: janasweity/taskflow-frontend, a2345a1. */
+  --font-sans: 'Nunito', ui-sans-serif, system-ui, sans-serif;
+  --color-primary: #2a6a5d;
+  --color-primary-hover: #1d4c43;
+  --color-secondary: #a8d4c7;
+  --color-background: #eaf3ef;
+  --color-accent: #c8efe2;
+  --color-card: #ffffff;
+  --color-heading: #1b332e;
+  --color-border: #d9e7e2;
+  --color-muted: #6a817b;
+  --color-text-muted: #4c6961;
+  --color-white: #ffffff;
+  --color-error: #a12b48;
+  --color-error-soft: #fff1f3;
+  --color-error-border: #f3ccd5;
+  --color-warning: #80550d;
+  --color-warning-soft: #fff5d6;
+  --color-warning-border: #ecd79f;
+  --color-mint: #d6ede6;
+  --color-teal: #4e9c8b;
+  --color-deeper: #1d4c43;
+}
+
+:root {
+  color-scheme: light;
+  --green: var(--color-primary);
+  --muted: var(--color-text-muted);
+  --border: var(--color-border);
+  --color-link: var(--color-primary);
+  --color-input: var(--color-card);
+  --color-chip-ink: var(--color-deeper);
+  --color-on-deep: #ffffff;
+  --color-on-deep-muted: #d6ede6;
+  --color-glass: rgb(255 255 255 / 65%);
+  --color-glass-border: rgb(255 255 255 / 78%);
+  --color-dark-glass: rgb(255 255 255 / 10%);
+  --color-dark-glass-border: rgb(255 255 255 / 18%);
+  --color-hero: #2a6a5d;
+  --color-blob-a: #c8efe2;
+  --color-blob-b: #a8d4c7;
+  --shadow-card: 0 14px 32px -22px rgb(29 76 67 / 22%);
+  --shadow-lift: 0 18px 34px -18px rgb(29 76 67 / 25%);
+  --shadow-dialog: 0 28px 90px -20px rgb(29 76 67 / 32%);
+  --overlay: rgb(13 37 31 / 50%);
+  --focus-shadow: rgb(78 156 139 / 20%);
+  font-family: var(--font-sans);
+  color: var(--color-heading);
+  background: var(--color-background);
+  font-synthesis: none;
+  font-size: 16px;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Appearance follows the OS; no theme state, storage, or toggle is introduced. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --color-background: #10231e;
+    --color-card: #1c342d;
+    --color-heading: #e9f5ef;
+    --color-border: #36554a;
+    --color-muted: #a8c2b8;
+    --color-text-muted: #b2c9c0;
+    --color-mint: #27493e;
+    --color-accent: #315f50;
+    --color-secondary: #6aa18e;
+    --color-link: #a8dfcd;
+    --color-input: #172d26;
+    --color-chip-ink: #dbf5e9;
+    --color-glass: rgb(28 52 45 / 78%);
+    --color-glass-border: rgb(168 212 199 / 16%);
+    --color-blob-a: #285b49;
+    --color-blob-b: #204536;
+    --color-error: #ffb3c3;
+    --color-error-soft: #492432;
+    --color-error-border: #7c3e50;
+    --color-warning: #f3d68c;
+    --color-warning-soft: #3d3320;
+    --color-warning-border: #695731;
+    --shadow-card: 0 14px 32px -22px rgb(0 0 0 / 40%);
+    --shadow-lift: 0 18px 34px -18px rgb(0 0 0 / 48%);
+    --shadow-dialog: 0 28px 90px -20px rgb(0 0 0 / 65%);
+  }
+}
