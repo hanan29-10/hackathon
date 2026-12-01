@@ -10,7 +10,7 @@ import type {
 
 /*
  * PENDING TEAM DECISIONS. The current behavior below is provisional:
- * - D1: deleting a task that has subtasks is not implemented (501, nothing is deleted).
+ * - D1: deleting a task that has subtasks is rejected with 409 (nothing is deleted).
  * - D2: a parent deadline earlier than a subtask deadline is rejected, not adjusted.
  * - D4/D5: list structure and filtering, see listTasks and matchesFilters.
  * - D6: parent and subtask statuses are independent.
@@ -147,11 +147,11 @@ export function createTaskService(store: TaskStore) {
         const task = await findOwnedTask(tasks, userId, taskId);
         const subtasks = await tasks.findSubtasks(userId, task.id);
         if (subtasks.length > 0) {
-          // D1 is undecided, so nothing is deleted or detached.
+          // Integration decision (approved contract): reject with 409; nothing is deleted or detached.
           throw new AppError(
-            501,
-            'NOT_IMPLEMENTED',
-            'Deleting a task that has subtasks is not supported yet',
+            409,
+            'TASK_HAS_SUBTASKS',
+            'Delete or move the subtasks before deleting this task',
           );
         }
         if (!(await tasks.delete(userId, task.id))) throw new NotFoundError('Task not found');

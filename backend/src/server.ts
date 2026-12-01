@@ -1,3 +1,6 @@
+// Must stay first: loads backend/.env for local runs before Prisma reads DATABASE_URL.
+// It never overrides variables already set by the host (e.g. Render).
+import 'dotenv/config';
 import { createApp } from './app.js';
 import { loadEnv } from './config/env.js';
 

@@ -142,6 +142,9 @@ export const demoApi = {
     await wait();
     tasks = tasks.filter((t) => t.id !== id && t.parentTaskId !== id);
   },
+  async availability() {
+    return 360;
+  },
   async preview(availableDailyMinutes: number) {
     await wait();
     const candidates = tasks
