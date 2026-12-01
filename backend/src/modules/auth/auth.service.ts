@@ -29,7 +29,7 @@ export async function register(input: z.infer<typeof registerSchema>) {
       name: input.name,
       email: input.email,
       passwordHash,
-      ...(input.dailyAvailableMinutes === undefined ? {} : { dailyAvailableMinutes: input.dailyAvailableMinutes }),
+      dailyAvailableMinutes: input.dailyAvailableMinutes ?? 240,
     },
     select: publicUserSelect,
   });

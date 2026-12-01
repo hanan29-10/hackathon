@@ -6,8 +6,7 @@ export const registerSchema = z.object({
   name: z.string().trim().min(1).max(100),
   email,
   password: z.string().min(8).max(128),
-  // Preserved from BE-002 pending the team's 0-vs-1 decision.
-  dailyAvailableMinutes: z.number().int().min(0).max(1440).optional(),
+  dailyAvailableMinutes: z.number().int().min(1).max(1440).optional(),
 });
 
 export const loginSchema = z.object({
