@@ -1,0 +1,11 @@
+﻿/* Final semantic contrast rules apply in light and system dark appearance. */
+.auth-story .eyebrow,
+.auth-story > .muted {
+  color: var(--color-on-deep-muted);
+}
+.sidebar-tip a {
+  color: var(--color-link);
+}
+.auth-story .brand {
+  color: var(--color-on-deep);
+}

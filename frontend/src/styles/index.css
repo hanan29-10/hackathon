@@ -1,0 +1,10 @@
+@import 'tailwindcss';
+@import '../shared/theme/tokens.css';
+@import './global.css';
+@import '../modules/auth/styles/auth.css';
+@import './responsive.css';
+@import '../modules/auth/styles/demo-login.css';
+@import '../shared/theme/identity.css';
+@import '../modules/auth/styles/auth-theme.css';
+@import './responsive-auth.css';
+@import '../shared/theme/contrast.css';
