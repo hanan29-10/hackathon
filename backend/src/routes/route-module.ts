@@ -8,7 +8,7 @@ import type { Router } from 'express';
  * Example:
  *   export const tasksRouteModule: RouteModule = {
  *     name: 'tasks',
- *     basePath: '/tasks',          // mounted at /api/v1/tasks
+ *     basePath: '/tasks',          // mounted at /api/tasks
  *     router: tasksRouter,
  *   };
  */
@@ -20,7 +20,7 @@ export interface RouteModule {
   router: Router;
 }
 
-export const API_PREFIX = '/api/v1';
+export const API_PREFIX = '/api';
 
 export function assertValidRouteModules(modules: readonly RouteModule[]): void {
   const names = new Set<string>();

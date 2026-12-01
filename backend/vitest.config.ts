@@ -5,6 +5,9 @@ export default defineConfig({
     environment: 'node',
     include: ['tests/**/*.test.ts'],
     // Pin the process timezone so tests prove the engine never depends on the host TZ.
-    env: { TZ: 'Pacific/Kiritimati' },
+    env: {
+      TZ: 'Pacific/Kiritimati',
+      DATABASE_URL: 'postgresql://user:password@localhost:5432/taskflow_test',
+    },
   },
 });
