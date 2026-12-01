@@ -1,110 +1,152 @@
-/**
- * Prisma implementation of the BE-003 `TaskStore` contract (integration layer).
- *
- * The service and schemas from BE-003 are reused unchanged in behaviour; this
- * file only adapts them to Baya's BE-001 Prisma schema:
- * - every query is scoped by `userId` (ownership is enforced at the query level);
- * - `Task.deadline` is NOT NULL in the database, so creating a task without a
- *   deadline is rejected with 400 instead of failing inside the database;
- * - a task referenced by accepted PlanItems cannot be deleted (FK RESTRICT);
- *   this is reported as 409 instead of a database error.
- */
-import { AppError, ValidationError } from '../../shared/errors.js';
-import type { Prisma, PrismaClient } from '../../generated/prisma/client.js';
+import { AppError, NotFoundError } from '../../shared/errors.js';
 import type { NewTask, Task, TaskChanges, TaskRepository, TaskStore } from './tasks.types.js';
 
-type Db = PrismaClient | Prisma.TransactionClient;
+/*
+ * Prisma implementation of TaskStore for the Task and PlanItem models in
+ * feature/database (commit eeea10f).
+ *
+ * The Prisma Client on main does not have these models yet. This file therefore
+ * describes only the client methods it needs instead of importing generated
+ * types. A client that has both models can be passed in without a type cast.
+ */
 
-const taskSelect = {
-  id: true,
-  userId: true,
-  parentTaskId: true,
-  title: true,
-  description: true,
-  deadline: true,
-  estimatedMinutes: true,
-  priority: true,
-  status: true,
-  createdAt: true,
-  updatedAt: true,
-} as const;
+type NewestFirst = [{ createdAt: 'desc' }, { id: 'desc' }];
 
-/** Stable ordering so list responses are deterministic. */
-const taskOrder = [{ deadline: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }] as const;
-
-function changesToData(changes: TaskChanges) {
-  return {
-    ...(changes.title !== undefined && { title: changes.title }),
-    ...(changes.description !== undefined && { description: changes.description }),
-    ...(changes.deadline !== undefined && { deadline: changes.deadline }),
-    ...(changes.estimatedMinutes !== undefined && { estimatedMinutes: changes.estimatedMinutes }),
-    ...(changes.priority !== undefined && { priority: changes.priority }),
-    ...(changes.status !== undefined && { status: changes.status }),
+export interface TaskDatabase {
+  task: {
+    findMany(args: {
+      where: { userId: string; parentTaskId?: string };
+      orderBy: NewestFirst;
+    }): Promise<Task[]>;
+    findFirst(args: { where: { id: string; userId: string } }): Promise<Task | null>;
+    create(args: { data: NewTask }): Promise<Task>;
+    update(args: {
+      where: { id_userId: { id: string; userId: string } };
+      data: TaskChanges;
+    }): Promise<Task>;
+    deleteMany(args: { where: { id: string; userId: string } }): Promise<{ count: number }>;
+  };
+  planItem: {
+    findFirst(args: { where: { taskId: string; userId: string } }): Promise<{ id: string } | null>;
   };
 }
 
-function repository(db: Db): TaskRepository {
+export interface TaskPrismaClient extends TaskDatabase {
+  $transaction<T>(
+    work: (tx: TaskDatabase) => Promise<T>,
+    options: { isolationLevel: 'Serializable' },
+  ): Promise<T>;
+}
+
+export const MAX_TRANSACTION_ATTEMPTS = 3;
+
+const RECORD_NOT_FOUND = 'P2025';
+const FOREIGN_KEY_VIOLATION = 'P2003';
+const TRANSACTION_CONFLICT = 'P2034';
+
+function hasCode(error: unknown, code: string): boolean {
+  return typeof error === 'object' && error !== null && 'code' in error && error.code === code;
+}
+
+function isTransactionConflict(error: unknown): boolean {
+  if (hasCode(error, TRANSACTION_CONFLICT)) return true;
+  // With a Prisma 7 driver adapter, a conflict during COMMIT may not be converted to P2034.
+  if (!(error instanceof Error) || error.name !== 'DriverAdapterError') return false;
+  const { cause } = error;
+  return (
+    typeof cause === 'object' &&
+    cause !== null &&
+    'kind' in cause &&
+    cause.kind === 'TransactionWriteConflict'
+  );
+}
+
+/** Returns a new array each time because Prisma arguments must be mutable. */
+function newestFirst(): NewestFirst {
+  return [{ createdAt: 'desc' }, { id: 'desc' }];
+}
+
+/** Models are read only when a method runs, so creating a store never touches the database. */
+function createRepository(db: TaskDatabase): TaskRepository {
   return {
-    findAll(userId) {
-      return db.task.findMany({ where: { userId }, select: taskSelect, orderBy: [...taskOrder] }) as Promise<Task[]>;
+    async findAll(userId) {
+      return db.task.findMany({ where: { userId }, orderBy: newestFirst() });
     },
 
-    findById(userId, taskId) {
-      return db.task.findFirst({ where: { id: taskId, userId }, select: taskSelect }) as Promise<Task | null>;
+    async findById(userId, taskId) {
+      return db.task.findFirst({ where: { id: taskId, userId } });
     },
 
-    findSubtasks(userId, parentTaskId) {
-      return db.task.findMany({
-        where: { userId, parentTaskId },
-        select: taskSelect,
-        orderBy: [...taskOrder],
-      }) as Promise<Task[]>;
+    async findSubtasks(userId, parentTaskId) {
+      return db.task.findMany({ where: { userId, parentTaskId }, orderBy: newestFirst() });
     },
 
-    async create(task: NewTask) {
-      if (task.deadline === undefined) {
-        throw new ValidationError('Request validation failed', [
-          { path: 'deadline', message: 'deadline is required' },
-        ]);
+    async hasPlanItems(userId, taskId) {
+      return (await db.planItem.findFirst({ where: { taskId, userId } })) !== null;
+    },
+
+    async create(task) {
+      try {
+        return await db.task.create({ data: task });
+      } catch (error) {
+        if (!hasCode(error, FOREIGN_KEY_VIOLATION)) throw error;
+        // Another request deleted the parent after the service found it.
+        if (task.parentTaskId !== null) throw new NotFoundError('Parent task not found');
+        // The token is valid, but its user no longer exists. GET /auth/me does the same.
+        throw new AppError(401, 'UNAUTHORIZED', 'Authentication is required');
       }
-      return (await db.task.create({
-        data: {
-          ...changesToData(task),
-          title: task.title,
-          deadline: task.deadline,
-          userId: task.userId,
-          parentTaskId: task.parentTaskId,
-        },
-        select: taskSelect,
-      })) as Task;
     },
 
     async update(userId, taskId, changes) {
-      const result = await db.task.updateMany({ where: { id: taskId, userId }, data: changesToData(changes) });
-      if (result.count === 0) return null;
-      return (await db.task.findFirst({ where: { id: taskId, userId }, select: taskSelect })) as Task | null;
+      try {
+        return await db.task.update({
+          where: { id_userId: { id: taskId, userId } },
+          data: changes,
+        });
+      } catch (error) {
+        if (hasCode(error, RECORD_NOT_FOUND)) return null;
+        throw error;
+      }
     },
 
     async delete(userId, taskId) {
-      const planned = await db.planItem.count({ where: { taskId, userId } });
-      if (planned > 0) {
-        throw new AppError(
-          409,
-          'TASK_IN_ACCEPTED_PLAN',
-          'This task is part of an accepted plan and cannot be deleted. Mark it as done instead.',
-        );
+      try {
+        const { count } = await db.task.deleteMany({ where: { id: taskId, userId } });
+        return count > 0;
+      } catch (error) {
+        // Another request added a subtask or plan item after the service checked.
+        if (hasCode(error, FOREIGN_KEY_VIOLATION)) {
+          throw new AppError(
+            409,
+            'CONFLICT',
+            'This task cannot be deleted because other records use it',
+          );
+        }
+        throw error;
       }
-      const result = await db.task.deleteMany({ where: { id: taskId, userId } });
-      return result.count > 0;
     },
   };
 }
 
-export function createPrismaTaskStore(prisma: PrismaClient): TaskStore {
+export function createPrismaTaskStore(prisma: TaskPrismaClient): TaskStore {
   return {
-    ...repository(prisma),
-    transaction(work) {
-      return prisma.$transaction((tx) => work(repository(tx)), { timeout: 15_000 });
+    ...createRepository(prisma),
+
+    async transaction<T>(work: (tasks: TaskRepository) => Promise<T>): Promise<T> {
+      for (let attempt = 1; attempt <= MAX_TRANSACTION_ATTEMPTS; attempt += 1) {
+        try {
+          return await prisma.$transaction((tx) => work(createRepository(tx)), {
+            isolationLevel: 'Serializable',
+          });
+        } catch (error) {
+          if (!isTransactionConflict(error)) throw error;
+        }
+      }
+      throw new AppError(
+        409,
+        'CONFLICT',
+        'Another request changed related data at the same time. Please try again',
+      );
     },
   };
 }

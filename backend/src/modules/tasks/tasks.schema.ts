@@ -3,44 +3,54 @@ import { z } from 'zod';
 /*
  * Request-shape validation only. Rules that need stored data (ownership, parent
  * existence, nesting, parent deadlines) belong to the service layer.
- *
- * PENDING TEAM DECISIONS. The current behavior below is provisional:
- * - Optional on create with no defaults: description, deadline, priority, status,
- *   and estimatedMinutes for main tasks.
- * - null is rejected for description and deadline, so PATCH cannot clear them.
- * - Deadlines need a time and an offset (planner convention). Past ones are allowed.
- * - Omitting parentTaskId on create is accepted as well as null.
- * - PATCH rejects parentTaskId so that a requested move is never silently ignored.
- * - Unknown fields other than userId are stripped, and an empty PATCH is accepted.
- * - IDs are non-empty strings. Their exact type and format depend on the Prisma schema.
- * - There are no upper limits on text length or estimatedMinutes.
+ * See README.md for the API contract and the decisions that are still provisional.
  */
+
+/** Largest value that fits in a PostgreSQL INTEGER (Prisma Int) column. */
+export const MAX_ESTIMATED_MINUTES = 2_147_483_647;
 
 export const taskStatusSchema = z.enum(['TODO', 'IN_PROGRESS', 'DONE']);
 export const taskPrioritySchema = z.enum(['LOW', 'MEDIUM', 'HIGH']);
 
-const taskIdSchema = z.string().trim().min(1, 'Task ID must not be empty');
+/** PostgreSQL text cannot store null characters, so they would cause a 500 error. */
+const NO_NULL_CHARACTERS = /^[^\u0000]*$/;
+const textSchema = z.string().regex(NO_NULL_CHARACTERS, 'Must not contain null characters');
+
+const taskIdSchema = textSchema.trim().min(1, 'Task ID must not be empty');
+const titleSchema = textSchema.trim().min(1, 'Title must not be empty');
+
+/** After conversion to UTC, the year must be one that the database can store. */
+function hasSupportedYear(value: string): boolean {
+  const year = new Date(value).getUTCFullYear();
+  // An unparseable value is already reported by the timestamp format check.
+  return Number.isNaN(year) || (year >= 1 && year <= 9999);
+}
+
+/** Requires a time zone (Z or an offset). Past deadlines are allowed. */
+const deadlineSchema = z.iso
+  .datetime({ offset: true })
+  .refine(hasSupportedYear, 'Deadline year must be between 0001 and 9999');
 
 /** The owner comes from authentication. Rejects any userId sent by the client. */
 const forbiddenUserId = z.never('userId must not be provided by the client').optional();
 
-const titleSchema = z.string().trim().min(1, 'Title must not be empty');
-
 /** Fields validated the same way on create and update. */
 const sharedFields = {
-  description: z.string().optional(),
-  deadline: z.iso.datetime({ offset: true }).optional(),
-  estimatedMinutes: z.number().int().positive().optional(),
+  /** null means no description, so PATCH can clear it. */
+  description: textSchema.nullable().optional(),
+  estimatedMinutes: z.number().int().positive().max(MAX_ESTIMATED_MINUTES).optional(),
   priority: taskPrioritySchema.optional(),
   status: taskStatusSchema.optional(),
   userId: forbiddenUserId,
 };
 
+/** The database sets the default priority and status. */
 export const createTaskSchema = z
-  .object({
+  .strictObject({
     ...sharedFields,
     title: titleSchema,
-    /** A string creates a subtask. null creates a main task. */
+    deadline: deadlineSchema,
+    /** A string creates a subtask. null or no value creates a main task. */
     parentTaskId: taskIdSchema.nullable().optional(),
   })
   .superRefine((task, ctx) => {
@@ -54,17 +64,24 @@ export const createTaskSchema = z
   });
 
 /** Omitted fields stay unchanged, so no field has a default. */
-export const updateTaskSchema = z.object({
-  ...sharedFields,
-  title: titleSchema.optional(),
-  parentTaskId: z.never('Changing parentTaskId is not currently supported').optional(),
-});
+export const updateTaskSchema = z
+  .strictObject({
+    ...sharedFields,
+    title: titleSchema.optional(),
+    deadline: deadlineSchema.optional(),
+    /** Clients may send the current value back. The service rejects any other value. */
+    parentTaskId: taskIdSchema.nullable().optional(),
+  })
+  .refine(
+    (changes) => Object.values(changes).some((value) => value !== undefined),
+    'At least one field must be provided',
+  );
 
 export const taskIdParamsSchema = z.object({
   id: taskIdSchema,
 });
 
-export const listTasksQuerySchema = z.object({
+export const listTasksQuerySchema = z.strictObject({
   status: taskStatusSchema.optional(),
   priority: taskPrioritySchema.optional(),
   userId: forbiddenUserId,
@@ -72,5 +89,4 @@ export const listTasksQuerySchema = z.object({
 
 export type CreateTaskInput = z.infer<typeof createTaskSchema>;
 export type UpdateTaskInput = z.infer<typeof updateTaskSchema>;
-export type TaskIdParams = z.infer<typeof taskIdParamsSchema>;
 export type ListTasksQuery = z.infer<typeof listTasksQuerySchema>;

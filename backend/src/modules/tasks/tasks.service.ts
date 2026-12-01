@@ -1,4 +1,4 @@
-import { AppError, NotFoundError } from '../../shared/errors.js';
+import { AppError, NotFoundError, ValidationError } from '../../shared/errors.js';
 import type { CreateTaskInput, ListTasksQuery, UpdateTaskInput } from './tasks.schema.js';
 import type {
   Task,
@@ -8,15 +8,7 @@ import type {
   TaskWithSubtasks,
 } from './tasks.types.js';
 
-/*
- * PENDING TEAM DECISIONS. The current behavior below is provisional:
- * - D1: deleting a task that has subtasks is rejected with 409 (nothing is deleted).
- * - D2: a parent deadline earlier than a subtask deadline is rejected, not adjusted.
- * - D4/D5: list structure and filtering, see listTasks and matchesFilters.
- * - D6: parent and subtask statuses are independent.
- * - D9: 404 for missing or unowned tasks, 409 for rule conflicts.
- * - If a parent has no deadline, its subtasks' deadlines are not limited.
- */
+// See README.md for the business rules and the decisions that are still provisional.
 
 function ruleConflict(message: string): AppError {
   return new AppError(409, 'CONFLICT', message);
@@ -36,18 +28,14 @@ async function findOwnedTask(
 }
 
 /** Equal deadlines are allowed. */
-function assertDeadlineWithinParent(
-  subtaskDeadline: Date | null | undefined,
-  parentDeadline: Date | null | undefined,
-): void {
-  if (!subtaskDeadline || !parentDeadline) return;
+function assertDeadlineWithinParent(subtaskDeadline: Date, parentDeadline: Date): void {
   if (subtaskDeadline.getTime() > parentDeadline.getTime()) {
     throw ruleConflict("A subtask deadline cannot be later than its parent task's deadline");
   }
 }
 
 /** Copies only editable fields, so ownership and hierarchy cannot be changed. */
-function toTaskChanges(input: CreateTaskInput | UpdateTaskInput): TaskChanges {
+function toTaskChanges(input: UpdateTaskInput): TaskChanges {
   return {
     title: input.title,
     description: input.description,
@@ -74,7 +62,7 @@ export function createTaskService(store: TaskStore) {
   return {
     /**
      * Returns main tasks with their subtasks. A main task is included when it or
-     * any of its subtasks matches, and it keeps all of its subtasks. (D4/D5 pending)
+     * any of its subtasks matches, and it keeps all of its subtasks.
      */
     async listTasks(userId: string, filters: ListTasksQuery): Promise<TaskWithSubtasks[]> {
       const tasks = await store.findAll(userId);
@@ -98,7 +86,7 @@ export function createTaskService(store: TaskStore) {
 
     async createTask(userId: string, input: CreateTaskInput): Promise<Task> {
       const parentTaskId = input.parentTaskId ?? null;
-      const fields = toTaskChanges(input);
+      const deadline = new Date(input.deadline);
 
       return store.transaction(async (tasks) => {
         if (parentTaskId !== null) {
@@ -106,18 +94,30 @@ export function createTaskService(store: TaskStore) {
           if (parent.parentTaskId !== null) {
             throw ruleConflict('A subtask cannot have its own subtasks');
           }
-          assertDeadlineWithinParent(fields.deadline, parent.deadline);
+          assertDeadlineWithinParent(deadline, parent.deadline);
         }
-        return tasks.create({ ...fields, title: input.title, userId, parentTaskId });
+        return tasks.create({
+          userId,
+          parentTaskId,
+          title: input.title,
+          description: input.description,
+          deadline,
+          estimatedMinutes: input.estimatedMinutes,
+          priority: input.priority,
+          status: input.status,
+        });
       });
     },
 
-    /** Also handles status changes. Moving tasks is deferred until D3 is decided. */
+    /** Also handles status changes. Parent and subtask statuses are independent. */
     async updateTask(userId: string, taskId: string, input: UpdateTaskInput): Promise<Task> {
       const changes = toTaskChanges(input);
 
       return store.transaction(async (tasks) => {
         const task = await findOwnedTask(tasks, userId, taskId);
+        if (input.parentTaskId !== undefined && input.parentTaskId !== task.parentTaskId) {
+          throw new ValidationError('parentTaskId cannot be changed');
+        }
 
         // Compare the new deadline with the stored deadlines of related tasks.
         if (changes.deadline !== undefined) {
@@ -142,17 +142,15 @@ export function createTaskService(store: TaskStore) {
       });
     },
 
+    /** Never deletes or detaches related records. Rejects the request instead. */
     async deleteTask(userId: string, taskId: string): Promise<void> {
       await store.transaction(async (tasks) => {
         const task = await findOwnedTask(tasks, userId, taskId);
-        const subtasks = await tasks.findSubtasks(userId, task.id);
-        if (subtasks.length > 0) {
-          // Integration decision (approved contract): reject with 409; nothing is deleted or detached.
-          throw new AppError(
-            409,
-            'TASK_HAS_SUBTASKS',
-            'Delete or move the subtasks before deleting this task',
-          );
+        if ((await tasks.findSubtasks(userId, task.id)).length > 0) {
+          throw ruleConflict('Delete the subtasks before deleting this task');
+        }
+        if (await tasks.hasPlanItems(userId, task.id)) {
+          throw ruleConflict('This task cannot be deleted because it is part of a plan');
         }
         if (!(await tasks.delete(userId, task.id))) throw new NotFoundError('Task not found');
       });

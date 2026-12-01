@@ -8,17 +8,7 @@ import {
 import type { TaskService } from './tasks.service.js';
 import type { Task, TaskWithSubtasks } from './tasks.types.js';
 
-/**
- * Reads the user ID that the Auth middleware attached to the request.
- * It must never read the ID from the body, query or params.
- */
-export type GetUserId = (req: Request) => string | undefined;
-
-/*
- * PENDING: the response format is provisional. Tasks are returned without an
- * envelope, and only GET responses include subtasks. These two functions return
- * only contract fields, so extra database columns are never exposed.
- */
+/** Returns only contract fields, so extra database columns are never exposed. */
 function toTaskResponse(task: Task) {
   return {
     id: task.id,
@@ -39,21 +29,18 @@ function toTaskWithSubtasksResponse(task: TaskWithSubtasks) {
   return { ...toTaskResponse(task), subtasks: task.subtasks.map(toTaskResponse) };
 }
 
-/** Express 5 forwards rejected promises, including Zod errors, to the shared error handler. */
-export function createTasksController(service: TaskService, getUserId: GetUserId) {
-  /**
-   * Stops the request if Auth is wired incorrectly. A missing ID must never reach
-   * the database, where it could remove the owner filter. This is a server error
-   * because the Auth middleware rejects unauthenticated requests first.
-   */
-  function requireUserId(req: Request): string {
-    const userId = getUserId(req);
-    if (typeof userId !== 'string' || userId.trim() === '') {
-      throw new Error('Authenticated user ID is missing: check the Auth integration');
-    }
-    return userId;
-  }
+/**
+ * Returns the user ID set by the authenticate middleware. A missing ID must never
+ * reach the database, where it could remove the owner filter. This is a server
+ * error because authenticate rejects unauthenticated requests first.
+ */
+function requireUserId(req: Request): string {
+  if (!req.userId) throw new Error('req.userId is missing: authenticate must run first');
+  return req.userId;
+}
 
+/** Express 5 forwards rejected promises, including Zod errors, to the shared error handler. */
+export function createTasksController(service: TaskService) {
   return {
     async list(req: Request, res: Response): Promise<void> {
       const userId = requireUserId(req);

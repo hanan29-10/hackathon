@@ -1,29 +1,18 @@
-import { Router, type RequestHandler } from 'express';
+import { Router } from 'express';
 import type { RouteModule } from '../../routes/route-module.js';
-import { createTasksController, type GetUserId } from './tasks.controller.js';
+import { authenticate } from '../auth/auth.middleware.js';
+import { createTasksController } from './tasks.controller.js';
 import { createTaskService } from './tasks.service.js';
 import type { TaskStore } from './tasks.types.js';
 
-/** All dependencies are required, so the routes cannot be created without Auth or storage. */
-export interface TasksModuleDependencies {
-  /** The real database implementation. */
-  store: TaskStore;
-  /** The Auth team's middleware. It must reject unauthenticated requests. */
-  authenticate: RequestHandler;
-  getUserId: GetUserId;
-}
-
 /**
- * Builds the Tasks route module. It is not registered yet because the Prisma and
- * Auth implementations are not available. The shared API prefix must be /api for
- * the final path to be /api/tasks.
+ * Builds the Tasks route module. Every route requires a valid JWT.
+ *
+ * It is not registered in routes/index.ts yet because the Prisma Client on main
+ * has no Task or PlanItem model. README.md lists the activation steps.
  */
-export function createTasksRouteModule({
-  store,
-  authenticate,
-  getUserId,
-}: TasksModuleDependencies): RouteModule {
-  const controller = createTasksController(createTaskService(store), getUserId);
+export function createTasksRouteModule(store: TaskStore): RouteModule {
+  const controller = createTasksController(createTaskService(store));
   const router = Router();
 
   router.use(authenticate);

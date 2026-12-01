@@ -184,7 +184,7 @@ describe.skipIf(!enabled)('real PostgreSQL integration', () => {
 
       const del = await request(app).delete(`/api/tasks/${main.body.id}`).set(auth(u.token));
       expect(del.status).toBe(409);
-      expect(del.body.error.code).toBe('TASK_HAS_SUBTASKS');
+      expect(del.body.error).toMatchObject({ code: 'CONFLICT', message: 'Delete the subtasks before deleting this task' });
       expect(await prisma.task.count({ where: { userId: u.id } })).toBe(2);
 
       expect((await request(app).delete(`/api/tasks/${sub.body.id}`).set(auth(u.token))).status).toBe(204);
@@ -293,7 +293,7 @@ describe.skipIf(!enabled)('real PostgreSQL integration', () => {
       // A task referenced by the accepted plan cannot be deleted.
       const blocked = await request(app).delete(`/api/tasks/${solo.body.id}`).set(auth(u.token));
       expect(blocked.status).toBe(409);
-      expect(blocked.body.error.code).toBe('TASK_IN_ACCEPTED_PLAN');
+      expect(blocked.body.error).toMatchObject({ code: 'CONFLICT', message: 'This task cannot be deleted because it is part of a plan' });
 
       // Stale after a task edit.
       const second = await request(app).post('/api/planner/preview').set(auth(u.token)).send({ timeZone: TZ });
@@ -370,7 +370,7 @@ describe.skipIf(!enabled)('real PostgreSQL integration', () => {
       const failure = await tasksApi.remove(main.id).catch((e: unknown) => e);
       expect(failure).toBeInstanceOf(ApiError);
       expect((failure as { status: number }).status).toBe(409);
-      expect((failure as Error).message).toBe('Delete or move the subtasks before deleting this task');
+      expect((failure as Error).message).toBe('Delete the subtasks before deleting this task');
       setToken(null);
     });
   });
